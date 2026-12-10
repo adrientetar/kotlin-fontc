@@ -11,9 +11,9 @@ kotlin-fontc
 
 </div>
 
-[fontc](https://github.com/googlefonts/fontc) is a fast, production-quality font compiler that can generate OTF/TTF binaries from source formats like UFO, .glyphs, and .designspace files.
+[fontc](https://github.com/googlefonts/fontc) is a fast, production-quality font compiler written in Rust.
 
-This library provides Kotlin bindings to fontc using Mozilla's [UniFFI](https://mozilla.github.io/uniffi-rs/) toolchain.
+This library provides Kotlin bindings to fontc using Mozilla's [UniFFI](https://mozilla.github.io/uniffi-rs/) toolchain. Currently it exposes fontc's in-memory OpenType layout compilation pipeline (`GSUB`, `GPOS`, `GDEF` — including kerning, mark/mkmk, cursive attachment, and `# Automatic Code` insertion) and FEA validation diagnostics.
 
 Maven library
 -------------
@@ -49,44 +49,65 @@ dependencies {
 Usage
 -----
 
+### Compiling OpenType layout tables (`GSUB` / `GPOS` / `GDEF`)
+
 ```kotlin
 import io.github.adrientetar.fontc.*
 
-// Compile a .glyphs file from disk
-val result = try {
-    compileFontFromPath(
-        sourcePath = "/path/to/MyFont.glyphs",
-        outputDir = "/path/to/output"
-    )
-} catch (e: CompileException) {
-    // Possible subclasses include:
-    // ParseException, ValidationException, CompilationException, IoException
-    error("fontc failed: ${e.reason}")
-}
+val input = LayoutInput(
+    unitsPerEm = 1000u,
+    glyphs = listOf(
+        GlyphInput(".notdef", emptyList(), width = 500.0, category = null, anchors = emptyList()),
+        GlyphInput(
+            name = "A",
+            codepoints = listOf('A'.code.toUInt()),
+            width = 600.0,
+            category = GlyphCategory.BASE,
+            anchors = listOf(Anchor("top", 300.0, 700.0)),
+        ),
+        GlyphInput("V", listOf('V'.code.toUInt()), width = 600.0, category = GlyphCategory.BASE, anchors = emptyList()),
+        GlyphInput(
+            name = "acutecomb",
+            codepoints = listOf(0x0301u),
+            width = 0.0,
+            category = GlyphCategory.MARK,
+            anchors = listOf(Anchor("_top", 0.0, 500.0)),
+        ),
+    ),
+    kernGroups1 = mapOf("A" to listOf("A")),
+    kernGroups2 = mapOf("V" to listOf("V")),
+    kernPairs = listOf(
+        KernPair(KernSide.Group("A"), KernSide.Group("V"), -50.0),
+    ),
+    feaSource = """
+        languagesystem DFLT dflt;
+        languagesystem latn dflt;
+        feature kern {
+            # Automatic Code
+        } kern;
+    """.trimIndent(),
+)
 
-// Files are written to disk
-for (font in result.fonts) {
-    println("Exported: ${font.path}")  // e.g., /path/to/output/MyFont.ttf
+val result = compileLayout(input)
+if (result.tables != null) {
+    val gsub: ByteArray? = result.tables.gsub
+    val gpos: ByteArray? = result.tables.gpos
+    val gdef: ByteArray? = result.tables.gdef
+} else {
+    for (diag in result.diagnostics) {
+        println("${diag.severity}: ${diag.message} at ${diag.range}")
+    }
 }
+```
 
-// Or compile from in-memory .glyphs source
-val glyphsSource = """
-{
-.appVersion = "1225";
-classes = ();
-...
-}
-"""
+### Validating FEA source
 
-val result = compileFont(
-    source = glyphsSource,
-    format = SourceFormat.GLYPHS,
-    outputDir = "/path/to/output",
-    options = CompileOptions(
-        buildStatic = true,
-        buildVariable = false,
-        instances = null
-    )
+For fast syntax and glyph/lookup validation without building kerning or layout tables:
+
+```kotlin
+val diagnostics = validateFea(
+    feaSource = "feature liga { sub f i by fi; } liga;",
+    glyphOrder = listOf(".notdef", "f", "i", "fi"),
 )
 ```
 
@@ -96,7 +117,7 @@ Development
 To build this library, you need:
 
 - [Rust](https://rustup.rs/) (latest stable version) with the `cargo` build tool in your PATH
-- JDK 11 or higher
+- JDK 21 (the library targets JVM 11 bytecode; tests run on JDK 21)
 
 ```bash
 # Build
@@ -105,6 +126,6 @@ To build this library, you need:
 # Run Rust tests
 cargo test
 
-# Run Kotlin tests (after building bindings)
+# Run Kotlin tests (also builds Rust library and bindings)
 ./gradlew test
 ```

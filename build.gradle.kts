@@ -1,3 +1,6 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     id("java-library")
@@ -14,24 +17,20 @@ repositories {
     mavenCentral()
 }
 
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
 kotlin {
-    jvmToolchain(11)
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_11)
+    }
     sourceSets {
         main {
             kotlin.srcDirs("bindings")
         }
     }
-}
-
-dependencies {
-    implementation(libs.jna)
-
-    testImplementation(kotlin("test"))
-    testImplementation(libs.truth)
-}
-
-tasks.test {
-    useJUnitPlatform()
 }
 
 // Platform detection
@@ -71,6 +70,39 @@ val nativeLibExtension = currentOs.map { os ->
     }
 }
 
+dependencies {
+    implementation(libs.jna)
+
+    testImplementation(kotlin("test"))
+    testImplementation(libs.truth)
+    testImplementation(libs.harfbuzz)
+    testRuntimeOnly("io.github.adrientetar:kotlin-harfbuzz:${libs.versions.harfbuzz.get()}:${platformClassifier.get()}")
+}
+
+// Tests target JVM 21 because kotlin-harfbuzz requires it; published library stays JVM 11.
+tasks.named<JavaCompile>("compileTestJava") {
+    sourceCompatibility = JavaVersion.VERSION_21.toString()
+    targetCompatibility = JavaVersion.VERSION_21.toString()
+}
+
+tasks.named<KotlinCompile>("compileTestKotlin") {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_21)
+    }
+}
+
+configurations.named("testCompileClasspath") {
+    attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 21)
+}
+
+configurations.named("testRuntimeClasspath") {
+    attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 21)
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
 // Directory for platform-specific native library
 val nativeLibDir = layout.buildDirectory.dir(platformClassifier.map { "native/$it" })
 
@@ -103,7 +135,6 @@ tasks.register<Exec>("generateKotlinBindings") {
         "--library", libPath,
         "--language", "kotlin",
         "--no-format",
-        "--config", "uniffi.toml",
         "--out-dir", "bindings"
     )
     workingDir = projectDir

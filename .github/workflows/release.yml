@@ -66,10 +66,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
 
       - name: Install Rust
@@ -84,7 +84,6 @@ jobs:
             --library target/release/libkotlin_fontc.dylib \
             --language kotlin \
             --no-format \
-            --config uniffi.toml \
             --out-dir bindings
 
       - name: Upload Kotlin bindings
@@ -101,10 +100,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
 
       - name: Setup Gradle
